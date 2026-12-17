@@ -76,6 +76,9 @@ AUTH_ACCOUNTS = {
         )
     },
 }
+AUTH_ACCOUNT_ALIASES = {
+    "choicehr": "workspace",
+}
 
 # If invite-based targets are used, bridge creates organizer events from this account/calendar.
 INVITE_ORGANIZER = {
@@ -198,6 +201,7 @@ def is_bridge_managed_google_event(item: dict[str, Any]) -> bool:
 
 
 def get_google_service_for_account(auth_account_id: str, force_reauth: bool = False):
+    auth_account_id = AUTH_ACCOUNT_ALIASES.get(auth_account_id, auth_account_id)
     account = AUTH_ACCOUNTS.get(auth_account_id)
     if not account:
         raise ValueError(f"Unknown auth_account_id: {auth_account_id}")
@@ -440,6 +444,8 @@ def build_clone_body(source_event: dict[str, Any], target_endpoint: dict[str, An
         "description": build_clone_description(source_event, target_endpoint),
         "start": {"dateTime": utc_iso(source_event["start_utc"]), "timeZone": "UTC"},
         "end": {"dateTime": utc_iso(source_event["end_utc"]), "timeZone": "UTC"},
+        # Ensure synced events block time as Busy.
+        "transparency": "opaque",
         "extendedProperties": {
             "private": {
                 "calbridge_managed": "1",
@@ -452,6 +458,10 @@ def build_clone_body(source_event: dict[str, Any], target_endpoint: dict[str, An
     if target_endpoint.get("type") == "google" and target_endpoint.get("set_private"):
         body["visibility"] = "private"
     return body
+
+
+def get_endpoint_by_id(endpoint_id: str) -> dict[str, Any] | None:
+    return next((e for e in ENDPOINTS if e.get("id") == endpoint_id), None)
 
 
 def find_matching_google_clones(
@@ -658,6 +668,9 @@ def create_or_update_outlook_invite_clone(
     organizer_calendar_id = invite_organizer["calendar_id"]
     organizer_auth_account_id = invite_organizer["auth_account_id"]
     organizer_endpoint_id = invite_organizer.get("endpoint_id", "")
+    organizer_endpoint = get_endpoint_by_id(organizer_endpoint_id) if organizer_endpoint_id else None
+    if organizer_endpoint and organizer_endpoint.get("type") == "google" and organizer_endpoint.get("set_private"):
+        body["visibility"] = "private"
 
     if clone_state and clone_state.get("event_id"):
         event_id = clone_state["event_id"]
@@ -813,6 +826,7 @@ def delete_clone(services: dict[str, Any], clone: dict[str, Any]) -> None:
         auth_account_id = endpoint.get("auth_account_id") if endpoint else None
     if not auth_account_id:
         auth_account_id = INVITE_ORGANIZER["auth_account_id"]
+    auth_account_id = AUTH_ACCOUNT_ALIASES.get(auth_account_id, auth_account_id)
     service = services[auth_account_id]
     send_updates = "all" if clone.get("target_type") == "outlook" else "none"
     (
@@ -839,6 +853,7 @@ def clone_exists(services: dict[str, Any], clone: dict[str, Any]) -> bool:
         auth_account_id = endpoint.get("auth_account_id") if endpoint else None
     if not auth_account_id:
         auth_account_id = INVITE_ORGANIZER["auth_account_id"]
+    auth_account_id = AUTH_ACCOUNT_ALIASES.get(auth_account_id, auth_account_id)
 
     service = services[auth_account_id]
     try:
@@ -864,6 +879,7 @@ def get_clone_event(services: dict[str, Any], clone: dict[str, Any]) -> dict[str
         auth_account_id = endpoint.get("auth_account_id") if endpoint else None
     if not auth_account_id:
         auth_account_id = INVITE_ORGANIZER["auth_account_id"]
+    auth_account_id = AUTH_ACCOUNT_ALIASES.get(auth_account_id, auth_account_id)
 
     service = services[auth_account_id]
     try:
